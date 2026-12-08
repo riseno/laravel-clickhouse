@@ -1,0 +1,24 @@
+[package]
+name = "laravel-clickhouse"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+description = "ClickHouse for Laravel Rust: connections from the environment, typed queries, models, inserts and migrations."
+license = "MIT"
+readme = "README.md"
+repository = "https://github.com/riseno/laravel-clickhouse"
+keywords = ["laravel", "clickhouse", "analytics", "database"]
+categories = ["web-programming", "database"]
+publish = false
+
+[dependencies]
+laravel = { package = "laravel-rust", version = "=0.2.0", default-features = false }
+# rustls with `ring` and webpki roots, as Laravel's own HTTP client builds TLS. `lz4` is a default feature.
+clickhouse = { version = "0.15", features = ["inserter", "rustls-tls-ring", "rustls-tls-webpki-roots"] }
+# Already in laravel-rust's dependency tree.
+serde = { version = "1", features = ["derive"] }
+tracing = "0.1"
+
+[dev-dependencies]
+# Already in laravel-rust's dependency tree. The tests read the spans the queries open.
+tracing-subscriber = { version = "0.3", default-features = false, features = ["registry", "std"] }

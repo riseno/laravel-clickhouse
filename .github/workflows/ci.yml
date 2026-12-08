@@ -1,0 +1,66 @@
+name: CI
+
+on:
+  push:
+    # Tags run the same checks through release.yml.
+    branches: ['**']
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    services:
+      clickhouse:
+        image: clickhouse/clickhouse-server:26.11
+        ports:
+          - 8123:8123
+        env:
+          CLICKHOUSE_USER: laravel
+          CLICKHOUSE_PASSWORD: secret
+          CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: 1
+        options: >-
+          --ulimit nofile=262144:262144
+          --health-cmd "wget --quiet --tries=1 --spider http://localhost:8123/ping || exit 1"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
+    env:
+      CLICKHOUSE_TEST_USER: laravel
+      CLICKHOUSE_TEST_PASSWORD: secret
+    steps:
+      - uses: actions/checkout@v7
+      # A one-node cluster with ClickHouse Keeper inside, so migrations also run `ON CLUSTER`. A
+      # service container can't mount the repository's config, so it starts here.
+      - name: Start a ClickHouse cluster
+        run: >-
+          docker run --detach --name clickhouse-cluster --publish 28123:8123
+          --ulimit nofile=262144:262144
+          --volume "$PWD/tests/clickhouse/cluster.xml:/etc/clickhouse-server/config.d/cluster.xml:ro"
+          --env CLICKHOUSE_USER=laravel --env CLICKHOUSE_PASSWORD=secret
+          --env CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT=1
+          clickhouse/clickhouse-server:26.11
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets -- -D warnings
+      - name: Unit tests
+        run: cargo test --lib
+      - name: Doc tests
+        run: cargo test --doc
+      - name: Integration tests
+        run: cargo test --test clickhouse --test tracing
+        env:
+          CLICKHOUSE_TEST_URL: http://localhost:8123
+      - name: Integration tests on the cluster
+        run: |
+          timeout 60 sh -c 'until curl --silent --fail http://localhost:28123/ping; do sleep 1; done'
+          cargo test --test clickhouse --test tracing
+        env:
+          CLICKHOUSE_TEST_URL: http://localhost:28123
+          CLICKHOUSE_TEST_CLUSTER: laravel
