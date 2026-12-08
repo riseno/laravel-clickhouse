@@ -5,8 +5,11 @@ edition = "2024"
 rust-version = "1.99"
 description = "The `migrations!` macro of laravel-clickhouse, which registers a directory of ClickHouse migrations."
 license = "MIT"
+readme = "../README.md"
 repository = "https://github.com/riseno/laravel-clickhouse"
-publish = false
+keywords = ["laravel", "clickhouse", "analytics", "database"]
+categories = ["web-programming", "database"]
+exclude = [".env"]
 
 [lib]
 proc-macro = true

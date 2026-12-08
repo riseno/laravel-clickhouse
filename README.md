@@ -2,10 +2,10 @@
 
 [ClickHouse](https://clickhouse.com) for [Laravel Rust](https://laravel.com/rust), the counterpart of [glushkovds/phpclickhouse-laravel](https://github.com/glushkovds/phpclickhouse-laravel) and [glushkovds/clickhouse-builder](https://github.com/glushkovds/clickhouse-builder) for PHP. It reads named connections from the environment, runs SQL with bound values into typed rows, builds common selects, treats a table as a model, inserts batches and streams of rows, and runs migrations written with a schema builder in Laravel's style, or in SQL, with `clickhouse:migrate`. Underneath is [`clickhouse`](https://crates.io/crates/clickhouse), ClickHouse's own Rust client, over its HTTP interface with LZ4 compression.
 
-Requires Rust 1.99 or newer and `laravel-rust` 0.2.0. The crate isn't on crates.io yet, so add it from git, with the `clickhouse` crate for its `Row` derive and `serde` for yours:
+Requires Rust 1.99 or newer and `laravel-rust` 0.2.0. Add it with the `clickhouse` crate for its `Row` derive and `serde` for yours:
 
 ```toml
-laravel-clickhouse = { git = "https://github.com/riseno/laravel-clickhouse" }
+laravel-clickhouse = "0.1"
 clickhouse = "0.15"
 serde = { version = "1", features = ["derive"] }
 ```

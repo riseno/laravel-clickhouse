@@ -9,7 +9,8 @@ readme = "README.md"
 repository = "https://github.com/riseno/laravel-clickhouse"
 keywords = ["laravel", "clickhouse", "analytics", "database"]
 categories = ["web-programming", "database"]
-publish = false
+# Git already leaves it out. This keeps it out when packaging outside git too.
+exclude = [".env"]
 
 [workspace]
 members = ["macros"]
