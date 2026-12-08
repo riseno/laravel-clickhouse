@@ -34,3 +34,29 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
 
+  # crates.io trusts this workflow (Trusted Publishing) for both crates, so the job gets a
+  # short-lived token instead of a stored secret.
+  publish:
+    needs: release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: rust-lang/crates-io-auth-action@v1
+        id: auth
+      # The macros crate goes first, since laravel-clickhouse depends on it. A version crates.io
+      # already has is skipped, so a release that only bumps laravel-clickhouse still publishes.
+      - run: |
+          for crate in laravel-clickhouse-macros laravel-clickhouse; do
+            version=$(cargo metadata --no-deps --format-version 1 | jq -r --arg crate "$crate" '.packages[] | select(.name == $crate) | .version')
+            if curl --silent --fail --output /dev/null --user-agent "$GITHUB_REPOSITORY release.yml" "https://crates.io/api/v1/crates/$crate/$version"; then
+              echo "$crate $version is already on crates.io"
+            else
+              cargo publish -p "$crate"
+            fi
+          done
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
