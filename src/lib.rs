@@ -7,11 +7,13 @@
 //! [`Query`], builds common selects with a [`Builder`], and inserts batches of typed rows or
 //! streams them through an [`Inserter`]. A [`Model`] is a table whose queries return its rows.
 //!
-//! [`Migration`]s, written in SQL or Rust, run with `clickhouse:migrate`, roll back with
-//! `clickhouse:migrate:rollback`, and are listed by `clickhouse:migrate:status`, from a
-//! `migrations` table in ClickHouse, `ON CLUSTER` when a cluster is configured. `clickhouse:ping`
-//! checks the server answers. [`RefreshClickHouse`] gives each test a migrated database of its
-//! own. Every query is a `db_query` span with its SQL, and never the values bound to it.
+//! [`Migration`]s are Rust files that change tables with the [`schema`] builder, or SQL, which
+//! [`migrations!`] registers by directory and `clickhouse:make:migration` writes. They run with
+//! `clickhouse:migrate`, roll back with `clickhouse:migrate:rollback`, and are listed by
+//! `clickhouse:migrate:status`, from a `migrations` table in ClickHouse, `ON CLUSTER` when a
+//! cluster is configured. `clickhouse:ping` checks the server answers. [`RefreshClickHouse`]
+//! gives each test a migrated database of its own. Every query is a `db_query` span with its SQL,
+//! and never the values bound to it.
 
 mod builder;
 mod command;
@@ -24,6 +26,7 @@ mod migrator;
 mod model;
 mod provider;
 mod query;
+pub mod schema;
 mod testing;
 
 pub use builder::Builder;
@@ -31,6 +34,7 @@ pub use clickhouse;
 pub use config::{ClickHouseConfig, Compression, ConnectionConfig};
 pub use connection::Connection;
 pub use inserter::Inserter;
+pub use laravel_clickhouse_macros::migrations;
 pub use manager::{ClickHouse, connection, default_connection, table};
 #[doc(hidden)]
 pub use migration::__file_stem;

@@ -11,6 +11,9 @@ keywords = ["laravel", "clickhouse", "analytics", "database"]
 categories = ["web-programming", "database"]
 publish = false
 
+[workspace]
+members = ["macros"]
+
 [dependencies]
 laravel = { package = "laravel-rust", version = "=0.2.0", default-features = false }
 # rustls with `ring` and webpki roots, as Laravel's own HTTP client builds TLS. `lz4` is a default feature.
@@ -18,6 +21,7 @@ clickhouse = { version = "0.15", features = ["inserter", "rustls-tls-ring", "rus
 # Already in laravel-rust's dependency tree.
 serde = { version = "1", features = ["derive"] }
 tracing = "0.1"
+laravel-clickhouse-macros = { version = "=0.1.0", path = "macros" }
 
 [dev-dependencies]
 # Already in laravel-rust's dependency tree. The tests read the spans the queries open.

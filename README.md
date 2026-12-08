@@ -1,6 +1,6 @@
 # laravel-clickhouse
 
-[ClickHouse](https://clickhouse.com) for [Laravel Rust](https://laravel.com/rust), the counterpart of [glushkovds/phpclickhouse-laravel](https://github.com/glushkovds/phpclickhouse-laravel) and [glushkovds/clickhouse-builder](https://github.com/glushkovds/clickhouse-builder) for PHP. It reads named connections from the environment, runs SQL with bound values into typed rows, builds common selects, treats a table as a model, inserts batches and streams of rows, and runs migrations with `clickhouse:migrate`. Underneath is [`clickhouse`](https://crates.io/crates/clickhouse), ClickHouse's own Rust client, over its HTTP interface with LZ4 compression.
+[ClickHouse](https://clickhouse.com) for [Laravel Rust](https://laravel.com/rust), the counterpart of [glushkovds/phpclickhouse-laravel](https://github.com/glushkovds/phpclickhouse-laravel) and [glushkovds/clickhouse-builder](https://github.com/glushkovds/clickhouse-builder) for PHP. It reads named connections from the environment, runs SQL with bound values into typed rows, builds common selects, treats a table as a model, inserts batches and streams of rows, and runs migrations written with a schema builder in Laravel's style, or in SQL, with `clickhouse:migrate`. Underneath is [`clickhouse`](https://crates.io/crates/clickhouse), ClickHouse's own Rust client, over its HTTP interface with LZ4 compression.
 
 Requires Rust 1.99 or newer and `laravel-rust` 0.2.0. The crate isn't on crates.io yet, so add it from git, with the `clickhouse` crate for its `Row` derive and `serde` for yours:
 
@@ -10,13 +10,14 @@ clickhouse = "0.15"
 serde = { version = "1", features = ["derive"] }
 ```
 
-Then register the provider in `src/app.rs`, with your [migrations](#migrations):
+Then register the provider in `src/app.rs`, with your [migrations](#migrations) in `database/clickhouse`:
 
 ```rust
+laravel_clickhouse::migrations!(fn clickhouse_migrations = "database/clickhouse");
+
+// ...
 .with_providers(|providers| {
-    providers.add(laravel_clickhouse::ClickHouseServiceProvider::default().migrations([
-        laravel_clickhouse::sql_migration!("database/clickhouse/2026_12_08_120000_create_page_views_table.sql"),
-    ]));
+    providers.add(laravel_clickhouse::ClickHouseServiceProvider::default().migrations(clickhouse_migrations()));
 })
 ```
 
@@ -212,47 +213,211 @@ inserter.end().await?;
 
 ## Migrations
 
-A migration changes the schema, and optionally undoes the change. Migrations run in name order, so start each name with the time you write it, as `make:migration` does.
+A migration changes the schema, and optionally undoes the change. As in [Laravel Rust](https://laravel.com/rust/docs/migrations), each one is a Rust file in a directory, `database/clickhouse`, named after the time you wrote it so migrations run in order, and it changes tables with a [schema builder](#the-schema-builder). ClickHouse migrations also roll back, so a file has an `up` and an optional `down`.
 
-An SQL migration is a file whose statements end with `;`. The statements after `-- migrate:down` undo those after `-- migrate:up`:
+### Generating migrations
 
-```sql
--- database/clickhouse/2026_12_08_120000_create_page_views_table.sql
--- migrate:up
-CREATE TABLE page_views {on_cluster} (
-    id UInt64,
-    site_id UInt32,
-    path String,
-    duration_ms UInt32
-) ENGINE = MergeTree
-ORDER BY (site_id, id);
-
--- migrate:down
-DROP TABLE page_views {on_cluster} SYNC;
+```sh
+cargo run -- clickhouse:make:migration create_page_views_table
 ```
 
-`sql_migration!("database/clickhouse/...sql")` compiles the file into the binary, so a server runs migrations without the source, and names the migration after the file. A Rust migration is an `async fn` that takes the `Connection`, with an optional `down`:
+It writes `database/clickhouse/2026_12_08_120000_create_page_views_table.rs`, named after the current UTC time. As with `make:migration`, a name like `create_page_views_table` or `create_page_views` writes a `create` block for `page_views`, and a name like `add_referrer_to_page_views_table` writes an `alter` block for the table after the last `_to_`, `_from_` or `_in_`. Otherwise the migration starts empty. `--create page_views` or `--table page_views` names the table instead. It never overwrites a file.
+
+### Migration structure
+
+`up` takes the `Connection` and calls `schema()` on it, as a Laravel migration that takes `&AnyConnection` does. `down` undoes it:
 
 ```rust
-use laravel_clickhouse::{Connection, Migration};
+// database/clickhouse/2026_12_08_120000_create_page_views_table.rs
+use laravel_clickhouse::Connection;
+use laravel_clickhouse::schema::raw;
 
-async fn up(clickhouse: Connection) -> laravel::Result<()> {
-    let sql = format!(
-        "ALTER TABLE page_views {} ADD COLUMN IF NOT EXISTS referrer String",
-        clickhouse.on_cluster()
-    );
-    clickhouse.query(&sql).execute().await
+pub async fn up(clickhouse: &Connection) -> laravel::Result<()> {
+    clickhouse
+        .schema()
+        .create("page_views", |table| {
+            table.uuid("id").default(raw("generateUUIDv4()"));
+            table.unsigned_integer("site_id");
+            table.string("path");
+            table.string("country").low_cardinality();
+            table.string("referrer").nullable();
+            table.unsigned_integer("duration_ms").codec("T64, ZSTD(1)");
+            table.timestamp("viewed_at").precision(3).use_current();
+
+            table.index("path").algorithm("bloom_filter").granularity(4);
+
+            table.engine("ReplacingMergeTree");
+            table.replicated();
+            table.partition_by("toYYYYMM(viewed_at)");
+            table.order_by(["site_id", "viewed_at", "id"]);
+            table.ttl("viewed_at + INTERVAL 13 MONTH");
+        })
+        .await
 }
 
-async fn down(clickhouse: Connection) -> laravel::Result<()> {
-    let sql = format!("ALTER TABLE page_views {} DROP COLUMN IF EXISTS referrer", clickhouse.on_cluster());
-    clickhouse.query(&sql).execute().await
+pub async fn down(clickhouse: &Connection) -> laravel::Result<()> {
+    clickhouse.schema().drop_if_exists("page_views").await
 }
-
-Migration::new("2026_12_09_090000_add_referrer_to_page_views", up).down(down)
 ```
 
-Pass both kinds to `ClickHouseServiceProvider::default().migrations([..])`, in any order. Unlike Laravel's `migrations!`, which reads a directory, the list is explicit: Rust needs each module declared anyway, and the list keeps SQL and Rust migrations in one place.
+The connection is there for raw SQL too, such as a backfill: `clickhouse.query(..)`, with `clickhouse.on_cluster()` where `ON CLUSTER` goes.
+
+### Registering migrations
+
+`migrations!` reads the directory at compile time, embeds each `.rs` and `.sql` file directly inside it, and defines a function that returns them, as Laravel's `migrations!` does. Pass them to the provider in `src/app.rs`:
+
+```rust
+laravel_clickhouse::migrations!(fn clickhouse_migrations = "database/clickhouse");
+
+pub fn configure() -> ApplicationBuilder {
+    Application::configure()
+        .with_providers(|providers| {
+            providers.add(laravel_clickhouse::ClickHouseServiceProvider::default().migrations(clickhouse_migrations()));
+        })
+        // ...
+}
+```
+
+The path is relative to `Cargo.toml`, and subdirectories aren't read. Cargo recompiles when you edit a migration, but it doesn't notice a new file on its own, so watch the directory in `build.rs`, next to Laravel's:
+
+```rust
+// build.rs
+fn main() {
+    println!("cargo::rerun-if-changed=database/migrations");
+    println!("cargo::rerun-if-changed=database/clickhouse");
+}
+```
+
+Laravel Rust's own `migrations!` and `app.migrations()` can't take these, since a step there must take an sqlx `AnyConnection`, and its files only run forward. So ClickHouse migrations stay with this provider, whose `.migrations(..)` you can call more than once, as a package would for its own.
+
+## The schema builder
+
+`clickhouse.schema()` creates and changes tables in the style of [Laravel's schema builder](https://laravel.com/rust/docs/schema), with its method names wherever a ClickHouse type matches, and the table settings ClickHouse needs on the same blueprint. Each change runs when you `.await` it, `ON CLUSTER` when the connection has a cluster, and `to_sql()` returns its statements without running them.
+
+| Method | Does |
+| --- | --- |
+| `create(table, \|table\| ..)` | `CREATE TABLE` with the blueprint's columns, indexes, checks, engine, keys and settings |
+| `alter(table, \|table\| ..)` | One `ALTER TABLE` with every change the blueprint makes. Nothing, if it makes none |
+| `drop(table)`, `drop_if_exists(table)` | `DROP TABLE .. SYNC`, which fails if the table doesn't exist unless it's `drop_if_exists` |
+| `rename(from, to)` | `RENAME TABLE` |
+| `has_table(table)`, `has_column(table, column)` | Whether they exist |
+
+A table name may name its database, as in `analytics.page_views`. Table, column, index and check names are quoted. Keys, TTLs, index and check expressions, codecs, and the types `array`, `map` and `column` take are SQL, as in `toYYYYMM(viewed_at)`, so never build them from user input.
+
+### Column types
+
+| Method | ClickHouse type |
+| --- | --- |
+| `tiny_integer`, `small_integer`, `integer`, `medium_integer`, `big_integer` | `Int8`, `Int16`, `Int32`, `Int32`, `Int64` |
+| `unsigned_tiny_integer` .. `unsigned_big_integer`, or `.unsigned()` | `UInt8` .. `UInt64` |
+| `float`, `double` | `Float32`, `Float64`. `float` with `.precision(53)` is a `Float64` |
+| `decimal(name, total, places)` | `Decimal(total, places)` |
+| `boolean` | `Bool` |
+| `string`, `char`, `text`, `tiny_text`, `medium_text`, `long_text`, `binary`, `mac_address` | `String`, which has no length |
+| `enumeration(name, ["draft", "live"])` | `Enum('draft', 'live')`, numbered from 1 |
+| `json`, `jsonb` | `JSON` |
+| `date` | `Date32` |
+| `date_time` | `DateTime64(6)`, a wall-clock time |
+| `timestamp` | `DateTime64(6, 'UTC')`, a moment in time |
+| `time` | `Time64(6)` |
+| `year` | `UInt16` |
+| `uuid`, `ulid` | `UUID`, `FixedString(26)` |
+| `ip_address`, `ip_v6`, `ip_v4` | `IPv6`, which holds IPv4 addresses too, and `IPv4` |
+| `vector(name, dimensions)` | `Array(Float32)`, with a check that each has `dimensions` values |
+| `array(name, "String")` | `Array(String)` |
+| `map(name, "String", "UInt64")` | `Map(String, UInt64)` |
+| `column(name, "AggregateFunction(uniq, UUID)")` | Any type, as ClickHouse writes it |
+
+Times keep microseconds, as Laravel's `DB_TIME_PRECISION` does, unless `.precision(3)` or another sets the digits.
+
+### Column modifiers
+
+| Modifier | Effect |
+| --- | --- |
+| `.nullable()` | `Nullable(T)`. ClickHouse keeps a mask beside a nullable column, so prefer a default where an empty value will do |
+| `.low_cardinality()` | `LowCardinality(T)`, a dictionary, for a column with few distinct values such as a country. With `.nullable()`, `LowCardinality(Nullable(T))` |
+| `.default(value)` | `DEFAULT`: a literal such as `"draft"`, `0` or `false`, which is quoted and escaped, or `raw("generateUUIDv4()")`, which is written as it is |
+| `.use_current()` | Defaults a `date` to `today()`, and a `date_time` or `timestamp` to `now64()` |
+| `.stored_as(expression)`, `.virtual_as(expression)` | `MATERIALIZED` and `ALIAS`: computed when inserted, or when read |
+| `.comment(text)` | `COMMENT` |
+| `.codec("Delta, ZSTD(1)")` | `CODEC(..)` |
+| `.unsigned()`, `.precision(n)` | As in the types above |
+| `.change()` | In `alter`, `MODIFY COLUMN` with this definition instead of `ADD COLUMN` |
+
+A modifier that doesn't apply to its column, such as `.unsigned()` on a string, fails the change with an error that names both.
+
+### Table settings, indexes and checks
+
+| Method | Sets |
+| --- | --- |
+| `engine("ReplacingMergeTree(version)")` | `ENGINE`, written as ClickHouse writes it: `SummingMergeTree((views, visitors))`, `AggregatingMergeTree`, `CollapsingMergeTree(sign)` or any other. `MergeTree` by default |
+| `replicated()` | The engine's `Replicated` form, such as `ReplicatedReplacingMergeTree`, when the connection has a cluster, and the engine itself otherwise |
+| `order_by(columns)` | `ORDER BY`, one column or expression, or several. An empty list is `ORDER BY tuple()` |
+| `primary(columns)` | `PRIMARY KEY`, a prefix of the sorting key |
+| `partition_by(expression)` | `PARTITION BY` |
+| `sample_by(expression)` | `SAMPLE BY`, an expression in the primary key, for the query builder's `sample` |
+| `ttl("viewed_at + INTERVAL 90 DAY")` | `TTL` |
+| `setting("index_granularity", 8192)` | One of the table's `SETTINGS` |
+| `comment(text)` | The table's `COMMENT` |
+| `index(columns)` | A data-skipping index named `{table}_{columns}_index`: `minmax` unless `.algorithm("bloom_filter")` or another type sets it, with `.granularity(4)` and `.name(..)` |
+| `check(name, condition)` | `CONSTRAINT name CHECK condition`, which every insert must meet |
+
+### Changing tables
+
+Inside `alter`, a column method adds the column, and the column's `.change()` modifies it instead, so include every modifier it should keep. The rest go in the same `ALTER TABLE`, in order:
+
+```rust
+clickhouse
+    .schema()
+    .alter("page_views", |table| {
+        table.string("referrer").low_cardinality();
+        table.string("path").low_cardinality().change();
+        table.rename_column("duration", "duration_ms");
+        table.comment_column("site_id", "The site's id");
+        table.drop_column(["legacy_flags", "legacy_notes"]);
+        table.index("referrer").algorithm("bloom_filter");
+        table.drop_index("page_views_path_index");
+        table.ttl("viewed_at + INTERVAL 2 YEAR");
+    })
+    .await?;
+```
+
+`drop_check`, and `order_by`, `sample_by`, `setting` and `comment`, which become `MODIFY ORDER BY`, `MODIFY SAMPLE BY`, `MODIFY SETTING` and `MODIFY COMMENT`, work there too. ClickHouse only lets a sorting key grow by columns the same `alter` adds. The engine, primary key and partition key can't change once a table exists, so setting one in `alter` fails: create a new table and copy the rows into it. An index added in `alter` covers new rows only, until `ALTER TABLE .. MATERIALIZE INDEX` builds it for the rest.
+
+### Keys instead of `id()`
+
+ClickHouse has no auto-increment, so there's no `id()` or `increments`. A table is found by its sorting key, which needn't be unique, so pick what queries filter on, such as `["site_id", "viewed_at"]`. Where a row needs an id of its own, use a `uuid` with `.default(raw("generateUUIDv4()"))`, or `generateUUIDv7()` for ids that sort by time, or a key that's already in the data, such as an order number. A `ReplacingMergeTree` keeps one row for each sorting key, so put the id in the key if it should dedupe on it.
+
+### What the builder doesn't cover
+
+There are no `timestamps()`, `soft_deletes()`, foreign keys, unique, full-text or spatial indexes, `.after()` or `.first()`, generated `col(..)` expressions, projections, `ALTER .. UPDATE` or `DELETE`, materialized views, dictionaries or `Distributed` tables. Write those in SQL, below.
+
+## Migrations in SQL
+
+The builder's escape hatch is SQL. An SQL migration in the same directory is a `.sql` file whose statements end with `;`. The statements after `-- migrate:down` undo those after `-- migrate:up`, and `{on_cluster}` becomes `ON CLUSTER 'name'` on a cluster:
+
+```sql
+-- database/clickhouse/2026_12_10_090000_create_daily_views_view.sql
+-- migrate:up
+CREATE MATERIALIZED VIEW daily_views_mv {on_cluster} TO daily_views AS
+SELECT toDate(viewed_at) AS day, site_id, count() AS views
+FROM page_views
+GROUP BY day, site_id;
+
+-- migrate:down
+DROP VIEW daily_views_mv {on_cluster} SYNC;
+```
+
+`migrations!` picks it up with the Rust files. `sql_migration!("database/other/2026_12_10_090000_x.sql")` compiles one file from anywhere, named after the file, for the provider's `.migrations([..])`. Within a Rust migration, SQL runs on the connection:
+
+```rust
+pub async fn up(clickhouse: &Connection) -> laravel::Result<()> {
+    let sql = format!("OPTIMIZE TABLE page_views {} FINAL", clickhouse.on_cluster());
+    clickhouse.query(&sql).execute().await
+}
+```
+
+## Running migrations
 
 ```sh
 cargo run -- clickhouse:migrate
@@ -265,14 +430,17 @@ cargo run -- clickhouse:migrate:rollback
 | `clickhouse:migrate` | Creates the database if it doesn't exist and the `migrations` table, then runs the pending migrations as one batch |
 | `clickhouse:migrate:rollback` | Rolls back the last batch, newest first. `--step 3` rolls back the last three migrations instead. If one of them has no `down`, or isn't registered anymore, nothing rolls back |
 | `clickhouse:migrate:status` | Lists each migration with its batch and status: `ran`, `pending`, `pending, out of order`, or `ran, not registered` |
+| `clickhouse:make:migration` | Writes a migration, [as above](#generating-migrations) |
 
-Each takes `--connection analytics` for a connection other than the default. `clickhouse:migrate` and `clickhouse:migrate:rollback` ask for confirmation when `APP_ENV` is `production`, unless you pass `--force`. The `migrations` table, in the connection's database, records each migration's name, batch and time.
+Each but `clickhouse:make:migration` takes `--connection analytics` for a connection other than the default. `clickhouse:migrate` and `clickhouse:migrate:rollback` ask for confirmation when `APP_ENV` is `production`, unless you pass `--force`. The `migrations` table, in the connection's database, records each migration's name, batch and time.
 
-ClickHouse runs DDL outside transactions, so a migration that fails halfway leaves its earlier statements applied, and the next `clickhouse:migrate` runs it from the top. Keep to one change a migration, or write its statements with `IF NOT EXISTS` and `IF EXISTS`.
+ClickHouse runs DDL outside transactions, so a migration that fails halfway leaves its earlier statements applied, and the next `clickhouse:migrate` runs it from the top. Keep to one change a migration: each builder change is one statement, and an `alter` is all of its changes in one `ALTER TABLE`.
 
 ### On a cluster
 
-With `CLICKHOUSE_CLUSTER` set, `{on_cluster}` in an SQL migration becomes `ON CLUSTER 'name'`, and `connection.on_cluster()` returns it for a Rust migration. Without it, both are empty, so one migration works on your machine and on the cluster. The `migrations` table and the database are created `ON CLUSTER` too, with the table as a `ReplicatedMergeTree` under `/clickhouse/tables/{database}/migrations`, so every node sees every record. That needs ClickHouse Keeper or ZooKeeper, and a `{replica}` macro that's unique to each node, as clusters usually have. Your own tables pick their own engines: write `ReplicatedMergeTree` in the migration where you want replicas.
+With `CLICKHOUSE_CLUSTER` set, every builder change runs `ON CLUSTER 'name'`, `{on_cluster}` in an SQL migration becomes the same, and `connection.on_cluster()` returns it for raw SQL. Without it, all three are empty, so one migration works on your machine and on the cluster. The `migrations` table and the database are created `ON CLUSTER` too, with the table as a `ReplicatedMergeTree` under `/clickhouse/tables/{database}/migrations`, so every node sees every record. That needs ClickHouse Keeper or ZooKeeper, and a `{replica}` macro that's unique to each node, as clusters usually have.
+
+Your own tables replicate where the blueprint calls `replicated()`: on a cluster, `ReplacingMergeTree(version)` becomes `ReplicatedReplacingMergeTree(version)`, kept in Keeper under the server's `default_replica_path`, `/clickhouse/tables/{uuid}/{shard}` unless the server sets another. On a single server, it stays a `ReplacingMergeTree`. An engine written as `ReplicatedMergeTree('/path', '{replica}')` is used as it is.
 
 ## Testing
 
@@ -339,20 +507,23 @@ To try `ON CLUSTER` on one machine, mount [tests/clickhouse/cluster.xml](tests/c
 
 Laravel Rust picks its sqlx driver from `DATABASE_URL`'s scheme, and laravel-rust 0.2.0 has no public hook for another: its `Backend` trait is sealed and requires `sqlx::Database`, `Driver` is a closed enum of PostgreSQL, MySQL, MariaDB and SQLite, and `Model` needs the sqlx-backed `FromRow`. ClickHouse speaks the MySQL wire protocol on port 9004, and pointing a `mysql://` connection at it does connect and run SQL without values, but every bound value fails, since Laravel sends prepared statements and ClickHouse's MySQL interface doesn't take statement parameters. That rules out `db::query!` captures, the query builder, models and `migrate`, whose first query is bound, and the schema builder writes `AUTO_INCREMENT` and no `ENGINE` anyway. So this crate has connections of its own, and a `Model` trait that mirrors Laravel's.
 
+Laravel's schema builder can't be reused for ClickHouse DDL either. Its `Blueprint` is public, but only the framework can make one (`Blueprint::new` is `pub(crate)`), its columns and indexes are private fields with no getters, and its compiler is a private module that matches on the four `Driver`s. So this crate's builder copies its method names instead, and a migration written with it would move to Laravel's with few changes if the framework ever opens the blueprint.
+
 ## Limits
 
 - One query is one HTTP request, so there are no sessions, temporary tables kept between queries, or transactions. ClickHouse's native TCP protocol isn't used.
 - TLS trusts the webpki roots. A private CA or a client certificate isn't supported yet.
 - There's no `zstd` compression, which would compile a C library, and no JWT access tokens or roles in the config. `connection.client().clone()` takes them, for queries without spans.
 - The builder has no joins, `PREWHERE`, `OR` groups, `HAVING`, `OFFSET` or subqueries. Write those as raw queries.
-- There's no `make:migration`-style generator, `migrate:fresh` command or `--pretend`. `refresh_clickhouse` rebuilds test databases.
+- There's no `migrate:fresh` command or `--pretend`. `refresh_clickhouse` rebuilds test databases, and `to_sql()` shows what a schema change runs.
+- The schema builder covers tables. See [what it doesn't cover](#what-the-builder-doesnt-cover).
 - `refresh_clickhouse` gives only the default connection a database of its own.
 
 ## Testing this crate
 
-The unit tests sit next to the code they test: reading the configuration and named connections, keeping the password out of `Debug`, the builder's SQL and how the `clickhouse` crate escapes each bound value, splitting SQL migrations into statements outside quotes and comments, the order migrations run and roll back in, the status list, the migrations table on and off a cluster, and borrowing test databases.
+The unit tests sit next to the code they test: reading the configuration and named connections, keeping the password out of `Debug`, the builder's SQL and how the `clickhouse` crate escapes each bound value, the DDL the schema builder writes for each column type, modifier, engine and `Replicated` form, table setting and `alter` change, on and off a cluster, the errors for a modifier that doesn't apply, the stubs `clickhouse:make:migration` writes and the table it reads from a name, how `migrations!` finds `up` and `down`, splitting SQL migrations into statements outside quotes and comments, the order migrations run and roll back in, the status list, the migrations table on and off a cluster, and borrowing test databases.
 
-The integration tests in `tests/` run against a real ClickHouse when `CLICKHOUSE_TEST_URL` names one, and skip otherwise, so plain `cargo test` needs no server. CI runs them twice, against a `clickhouse/clickhouse-server` service container and against the one-node cluster, where every migration runs `ON CLUSTER`. They migrate a database through the provider, insert a batch and read it back as typed rows, run the builder with `FINAL`, `SAMPLE` and grouping, query models with `find`, scopes and aggregates, stream rows through an inserter, run, roll back and list migrations through the commands, refuse to roll back a migration without `down`, ping the server, and check that a query's span carries its SQL but none of its values:
+The integration tests in `tests/` run against a real ClickHouse when `CLICKHOUSE_TEST_URL` names one, and skip otherwise, so plain `cargo test` needs no server. CI runs them twice, against a `clickhouse/clickhouse-server` service container and against the one-node cluster, where every migration runs `ON CLUSTER`. They migrate a database through the provider, insert a batch and read it back as typed rows, run the builder with `FINAL`, `SAMPLE` and grouping, query models with `find`, scopes and aggregates, stream rows through an inserter, create a table with every column type and table option and read its columns, keys, indexes and engine back from `system.tables`, alter, rename and drop tables, run the migrations `clickhouse:make:migration` writes and check the files it writes, run, roll back and list a directory of SQL and builder migrations through the commands, refuse to roll back a migration without `down`, ping the server, and check that a query's span carries its SQL but none of its values:
 
 ```sh
 docker run -d --name laravel-clickhouse-test -p 18123:8123 \

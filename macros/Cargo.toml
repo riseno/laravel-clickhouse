@@ -1,0 +1,18 @@
+[package]
+name = "laravel-clickhouse-macros"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+description = "The `migrations!` macro of laravel-clickhouse, which registers a directory of ClickHouse migrations."
+license = "MIT"
+repository = "https://github.com/riseno/laravel-clickhouse"
+publish = false
+
+[lib]
+proc-macro = true
+
+# Already in laravel-rust's dependency tree.
+[dependencies]
+proc-macro2 = "1"
+quote = "1"
+syn = { version = "2", features = ["full"] }

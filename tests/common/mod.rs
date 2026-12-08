@@ -6,8 +6,8 @@
 use laravel::foundation::ApplicationBuilder;
 use laravel::testing::prelude::*;
 use laravel_clickhouse::{
-    ClickHouseConfig, ClickHouseServiceProvider, Connection, ConnectionConfig, Migration, Model,
-    RefreshClickHouse, sql_migration,
+    ClickHouseConfig, ClickHouseServiceProvider, ConnectionConfig, Migration, Model,
+    RefreshClickHouse,
 };
 use serde::{Deserialize, Serialize};
 
@@ -33,16 +33,14 @@ pub fn server() -> Option<String> {
     url
 }
 
-pub fn migrations() -> Vec<Migration> {
-    vec![
-        Migration::new(
-            "2026_12_09_090000_create_daily_views_table",
-            create_daily_views,
-        )
-        .down(drop_daily_views),
-        sql_migration!("tests/database/clickhouse/2026_12_08_120000_create_page_views_table.sql"),
-    ]
+/// Whether the tests run `ON CLUSTER`, on the server `CLICKHOUSE_TEST_CLUSTER` names.
+pub fn on_cluster() -> bool {
+    std::env::var_os("CLICKHOUSE_TEST_CLUSTER").is_some()
 }
+
+// An SQL migration that creates `page_views`, a Rust one that creates `daily_views`, and one that
+// adds a column and an index to it.
+laravel_clickhouse::migrations!(pub fn migrations = "tests/database/clickhouse");
 
 /// The provider with `migrations`, on the test server when there is one, and a `system`
 /// connection to the server's `system` database.
@@ -82,20 +80,6 @@ pub fn app() -> Application {
     configure_with(migrations()).create()
 }
 
-async fn create_daily_views(clickhouse: Connection) -> laravel::Result<()> {
-    let sql = format!(
-        "CREATE TABLE daily_views {} (day Date, site_id UInt32, views UInt64) \
-         ENGINE = SummingMergeTree ORDER BY (site_id, day)",
-        clickhouse.on_cluster()
-    );
-    clickhouse.query(&sql).execute().await
-}
-
-async fn drop_daily_views(clickhouse: Connection) -> laravel::Result<()> {
-    let sql = format!("DROP TABLE daily_views {} SYNC", clickhouse.on_cluster());
-    clickhouse.query(&sql).execute().await
-}
-
 #[derive(Debug, Clone, PartialEq, clickhouse::Row, Serialize, Deserialize)]
 pub struct PageView {
     pub id: u64,
@@ -133,13 +117,13 @@ pub fn views() -> Vec<PageView> {
 /// Whether the test's database has `table`.
 pub async fn has_table(table: &str) -> bool {
     let clickhouse = laravel_clickhouse::default_connection().await.unwrap();
-    let tables: u64 = clickhouse
-        .query("SELECT count() FROM system.tables WHERE database = ? AND name = ?")
-        .bind(clickhouse.database())
-        .bind(table)
-        .fetch_one()
-        .await
-        .unwrap();
 
-    tables == 1
+    clickhouse.schema().has_table(table).await.unwrap()
+}
+
+/// Whether `table` in the test's database has `column`.
+pub async fn has_column(table: &str, column: &str) -> bool {
+    let clickhouse = laravel_clickhouse::default_connection().await.unwrap();
+
+    clickhouse.schema().has_column(table, column).await.unwrap()
 }

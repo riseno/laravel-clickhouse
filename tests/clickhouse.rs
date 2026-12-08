@@ -5,10 +5,10 @@ mod common;
 
 use clickhouse::Row;
 use laravel::testing::prelude::*;
-use laravel_clickhouse::{Migration, Model};
+use laravel_clickhouse::{Model, sql_migration};
 use serde::Deserialize;
 
-use common::{PageView, app, configure_with, has_table, view, views};
+use common::{PageView, app, configure_with, has_column, has_table, view, views};
 
 #[derive(Debug, PartialEq, Row, Deserialize)]
 struct Hits {
@@ -205,17 +205,21 @@ async fn migrations_run_roll_back_and_list(app: Application) {
         .assert_successful()
         .assert_output_contains("2026_12_08_120000_create_page_views_table")
         .assert_output_contains("2026_12_09_090000_create_daily_views_table")
+        .assert_output_contains("2026_12_10_090000_add_visitors_to_daily_views_table")
         .assert_output_missing("pending");
     app.command("clickhouse:migrate")
         .await
         .assert_successful()
         .assert_error_output_contains("No pending migrations found.");
+    assert!(has_column("daily_views", "visitors").await);
 
     app.command("clickhouse:migrate:rollback")
         .await
         .assert_successful()
-        .assert_error_output_contains("Rolling back `2026_12_09_090000_create_daily_views_table`")
-        .assert_error_output_contains("2 migrations rolled back.");
+        .assert_error_output_contains(
+            "Rolling back `2026_12_10_090000_add_visitors_to_daily_views_table`",
+        )
+        .assert_error_output_contains("3 migrations rolled back.");
     assert!(!has_table("page_views").await);
     assert!(!has_table("daily_views").await);
     app.command("clickhouse:migrate:status")
@@ -227,16 +231,16 @@ async fn migrations_run_roll_back_and_list(app: Application) {
         .await
         .assert_successful()
         .assert_error_output_contains("Migrating `2026_12_08_120000_create_page_views_table`")
-        .assert_error_output_contains("2 migrations ran.");
+        .assert_error_output_contains("3 migrations ran.");
     assert!(has_table("page_views").await);
-    assert!(has_table("daily_views").await);
+    assert!(has_column("daily_views", "visitors").await);
 
     app.command("clickhouse:migrate:rollback --step 1")
         .await
         .assert_successful()
         .assert_error_output_contains("1 migration rolled back.");
-    assert!(has_table("page_views").await);
-    assert!(!has_table("daily_views").await);
+    assert!(has_table("daily_views").await);
+    assert!(!has_column("daily_views", "visitors").await);
     let status = app.command("clickhouse:migrate:status").await;
     status.assert_successful();
     let lines: Vec<_> = status
@@ -245,20 +249,20 @@ async fn migrations_run_roll_back_and_list(app: Application) {
         .filter(|line| line.contains("2026_"))
         .collect();
     assert!(
-        lines[0].contains("create_page_views_table") && lines[0].contains("ran"),
+        lines[1].contains("create_daily_views_table") && lines[1].contains("ran"),
         "{lines:#?}"
     );
     assert!(
-        lines[1].contains("create_daily_views_table") && lines[1].contains("pending"),
+        lines[2].contains("add_visitors_to_daily_views_table") && lines[2].contains("pending"),
         "{lines:#?}"
     );
 }
 
 fn without_down() -> Application {
     let mut migrations = common::migrations();
-    migrations.push(Migration::new("2026_12_10_090000_backfill", |_| async {
-        Ok(())
-    }));
+    migrations.push(sql_migration!(
+        "tests/database/2026_12_11_090000_optimize_daily_views.sql"
+    ));
 
     configure_with(migrations).create()
 }
@@ -270,8 +274,10 @@ async fn a_batch_with_a_migration_without_down_isnt_rolled_back(app: Application
     app.command("clickhouse:migrate:rollback")
         .await
         .assert_failed()
-        .assert_error_output_contains("migration `2026_12_10_090000_backfill` has no down");
-    assert!(has_table("page_views").await);
+        .assert_error_output_contains(
+            "migration `2026_12_11_090000_optimize_daily_views` has no down",
+        );
+    assert!(has_table("daily_views").await);
 }
 
 #[laravel::test(app = app)]

@@ -6,6 +6,7 @@ use crate::builder::Builder;
 use crate::config::ConnectionConfig;
 use crate::inserter::Inserter;
 use crate::query::{Query, span, traced};
+use crate::schema::{Schema, literal};
 
 /// A named ClickHouse connection, from [`ClickHouseConfig`](crate::ClickHouseConfig).
 ///
@@ -43,15 +44,19 @@ impl Connection {
         self.cluster.as_deref()
     }
 
-    /// `ON CLUSTER 'name'` when a cluster is configured, and an empty string otherwise, for a Rust
-    /// migration's DDL. An SQL migration writes `{on_cluster}` instead.
+    /// `ON CLUSTER 'name'` when a cluster is configured, and an empty string otherwise, for raw
+    /// DDL. The [`schema`](Self::schema) builder adds it itself, and an SQL migration writes
+    /// `{on_cluster}` instead.
     pub fn on_cluster(&self) -> String {
         self.cluster.as_deref().map_or_else(String::new, |cluster| {
-            format!(
-                "ON CLUSTER '{}'",
-                cluster.replace('\\', "\\\\").replace('\'', "\\'")
-            )
+            format!("ON CLUSTER {}", literal(cluster))
         })
+    }
+
+    /// The [schema builder](crate::schema), which creates, changes and drops this connection's
+    /// tables, `ON CLUSTER` when a cluster is configured.
+    pub const fn schema(&self) -> Schema<'_> {
+        Schema::new(self)
     }
 
     /// The `clickhouse` crate's client, for what this crate doesn't wrap. Its queries have no

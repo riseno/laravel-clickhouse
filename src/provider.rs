@@ -8,19 +8,19 @@ use crate::migration::Migration;
 use crate::migrator::Migrations;
 
 /// Registers [`ClickHouse`], the application's connections, the migrations, and the
-/// `clickhouse:migrate`, `clickhouse:migrate:rollback`, `clickhouse:migrate:status` and
-/// `clickhouse:ping` commands.
+/// `clickhouse:migrate`, `clickhouse:migrate:rollback`, `clickhouse:migrate:status`,
+/// `clickhouse:make:migration` and `clickhouse:ping` commands.
 ///
 /// Register it in `src/app.rs`, with the application's migrations:
 ///
 /// ```ignore
 /// use laravel::Application;
-/// use laravel_clickhouse::{ClickHouseServiceProvider, sql_migration};
+/// use laravel_clickhouse::ClickHouseServiceProvider;
+///
+/// laravel_clickhouse::migrations!(fn clickhouse_migrations = "database/clickhouse");
 ///
 /// let app = Application::configure().with_providers(|providers| {
-///     providers.add(ClickHouseServiceProvider::default().migrations([
-///         sql_migration!("database/clickhouse/2026_12_08_120000_create_page_views_table.sql"),
-///     ]));
+///     providers.add(ClickHouseServiceProvider::default().migrations(clickhouse_migrations()));
 /// });
 /// ```
 ///

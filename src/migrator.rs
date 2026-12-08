@@ -4,6 +4,7 @@ use serde::Deserialize;
 
 use crate::connection::Connection;
 use crate::migration::Migration;
+use crate::schema::quote;
 
 /// The table that records which migrations ran, in the connection's database.
 const TABLE: &str = "migrations";
@@ -197,11 +198,6 @@ fn create_table(connection: &Connection) -> String {
          (migration String, batch UInt32, ran_at DateTime64(6)) ENGINE = {engine} ORDER BY migration",
         connection.on_cluster()
     )
-}
-
-/// A database or table name, quoted.
-fn quote(name: &str) -> String {
-    format!("`{}`", name.replace('\\', "\\\\").replace('`', "\\`"))
 }
 
 /// The registered migrations that haven't run, in name order.

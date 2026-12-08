@@ -10,9 +10,37 @@ type Run = Arc<
 
 /// One ClickHouse migration: a change to the schema, and optionally the change that undoes it.
 ///
-/// Migrations run in name order, so start each name with the time you wrote it, as in
-/// `2026_12_08_120000_create_page_views_table`. An SQL migration is a file that
-/// [`sql_migration!`](crate::sql_migration) compiles into the binary:
+/// Migrations run in name order, so start each name with the time you wrote it, as
+/// `clickhouse:make:migration` does. A migration is usually a Rust file in `database/clickhouse`,
+/// which [`migrations!`](crate::migrations!) registers with the rest of the directory. Its `up`
+/// takes the [`Connection`] and changes the schema with the [schema builder](crate::schema), and
+/// its optional `down` undoes it:
+///
+/// ```no_run
+/// // database/clickhouse/2026_12_09_090000_add_referrer_to_page_views_table.rs
+/// use laravel_clickhouse::Connection;
+///
+/// pub async fn up(clickhouse: &Connection) -> laravel::Result<()> {
+///     clickhouse
+///         .schema()
+///         .alter("page_views", |table| {
+///             table.string("referrer").low_cardinality();
+///         })
+///         .await
+/// }
+///
+/// pub async fn down(clickhouse: &Connection) -> laravel::Result<()> {
+///     clickhouse
+///         .schema()
+///         .alter("page_views", |table| table.drop_column("referrer"))
+///         .await
+/// }
+/// ```
+///
+/// For what the builder doesn't cover, `up` runs SQL on the connection, with
+/// [`on_cluster`](Connection::on_cluster) where `ON CLUSTER` goes. A migration may also be an SQL
+/// file in the same directory, or one that [`sql_migration!`](crate::sql_migration) compiles in,
+/// whose statements after `-- migrate:down` undo those above it:
 ///
 /// ```sql
 /// -- migrate:up
@@ -24,30 +52,6 @@ type Run = Arc<
 ///
 /// -- migrate:down
 /// DROP TABLE page_views {on_cluster} SYNC;
-/// ```
-///
-/// A Rust migration is an `async fn` that takes the [`Connection`], with an optional `down`:
-///
-/// ```no_run
-/// use laravel_clickhouse::{Connection, Migration};
-///
-/// async fn up(clickhouse: Connection) -> laravel::Result<()> {
-///     let sql = format!(
-///         "ALTER TABLE page_views {} ADD COLUMN IF NOT EXISTS referrer String",
-///         clickhouse.on_cluster()
-///     );
-///     clickhouse.query(&sql).execute().await
-/// }
-///
-/// async fn down(clickhouse: Connection) -> laravel::Result<()> {
-///     let sql = format!(
-///         "ALTER TABLE page_views {} DROP COLUMN IF EXISTS referrer",
-///         clickhouse.on_cluster()
-///     );
-///     clickhouse.query(&sql).execute().await
-/// }
-///
-/// let migration = Migration::new("2026_12_09_090000_add_referrer_to_page_views", up).down(down);
 /// ```
 ///
 /// ClickHouse runs DDL outside transactions, so a migration that fails halfway leaves its earlier
@@ -68,7 +72,9 @@ enum Step {
 }
 
 impl Migration {
-    /// A migration that runs `up`, an `async fn` that takes the [`Connection`].
+    /// A migration that runs `up`, which takes the [`Connection`], as in
+    /// `Migration::new("2026_12_10_090000_backfill", |clickhouse| async move { .. })`.
+    /// [`migrations!`](crate::migrations!) builds one for each Rust file.
     pub fn new<F, Fut>(name: impl Into<String>, up: F) -> Self
     where
         F: Fn(Connection) -> Fut + Send + Sync + 'static,
