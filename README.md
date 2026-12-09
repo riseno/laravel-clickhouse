@@ -2,15 +2,15 @@
 
 [ClickHouse](https://clickhouse.com) for [Laravel Rust](https://laravel.com/rust), the counterpart of [glushkovds/phpclickhouse-laravel](https://github.com/glushkovds/phpclickhouse-laravel) and [glushkovds/clickhouse-builder](https://github.com/glushkovds/clickhouse-builder) for PHP. It reads named connections from the environment, runs SQL with bound values into typed rows, builds common selects, treats a table as a model, inserts batches and streams of rows, and runs migrations written with a schema builder in Laravel's style, or in SQL, with `clickhouse:migrate`. Underneath is [`clickhouse`](https://crates.io/crates/clickhouse), ClickHouse's own Rust client, over its HTTP interface with LZ4 compression.
 
-Requires Rust 1.99 or newer and `laravel-rust` 0.2.0. Add it with the `clickhouse` crate for its `Row` derive and `serde` for yours:
+Requires Rust 1.99 or newer and `laravel-rust` 0.3.0. Add it with the `clickhouse` crate for its `Row` derive and `serde` for yours:
 
 ```toml
-laravel-clickhouse = "0.1"
+laravel-clickhouse = "0.2"
 clickhouse = "0.15"
 serde = { version = "1", features = ["derive"] }
 ```
 
-Then register the provider in `src/app.rs`, with your [migrations](#migrations) in `database/clickhouse`:
+For `laravel-rust` 0.2, use `laravel-clickhouse = "0.1"`. Then register the provider in `src/app.rs`, with your [migrations](#migrations) in `database/clickhouse`:
 
 ```rust
 laravel_clickhouse::migrations!(fn clickhouse_migrations = "database/clickhouse");
@@ -225,7 +225,7 @@ It writes `database/clickhouse/2026_12_08_120000_create_page_views_table.rs`, na
 
 ### Migration structure
 
-`up` takes the `Connection` and calls `schema()` on it, as a Laravel migration that takes `&AnyConnection` does. `down` undoes it:
+`up` takes the `Connection` and calls `schema()` on it, as a Laravel migration that takes `&laravel::db::Connection` does. `down` undoes it:
 
 ```rust
 // database/clickhouse/2026_12_08_120000_create_page_views_table.rs
@@ -288,7 +288,7 @@ fn main() {
 }
 ```
 
-Laravel Rust's own `migrations!` and `app.migrations()` can't take these, since a step there must take an sqlx `AnyConnection`, and its files only run forward. So ClickHouse migrations stay with this provider, whose `.migrations(..)` you can call more than once, as a package would for its own.
+Laravel Rust's own `migrations!` and `app.migrations()` can't take these, since a step there must take a Laravel database `Transaction` or `Connection`, and its files only run forward. So ClickHouse migrations stay with this provider, whose `.migrations(..)` you can call more than once, as a package would for its own.
 
 ## The schema builder
 
@@ -505,7 +505,7 @@ To try `ON CLUSTER` on one machine, mount [tests/clickhouse/cluster.xml](tests/c
 
 ## Why not a Laravel Rust database driver
 
-Laravel Rust picks its sqlx driver from `DATABASE_URL`'s scheme, and laravel-rust 0.2.0 has no public hook for another: its `Backend` trait is sealed and requires `sqlx::Database`, `Driver` is a closed enum of PostgreSQL, MySQL, MariaDB and SQLite, and `Model` needs the sqlx-backed `FromRow`. ClickHouse speaks the MySQL wire protocol on port 9004, and pointing a `mysql://` connection at it does connect and run SQL without values, but every bound value fails, since Laravel sends prepared statements and ClickHouse's MySQL interface doesn't take statement parameters. That rules out `db::query!` captures, the query builder, models and `migrate`, whose first query is bound, and the schema builder writes `AUTO_INCREMENT` and no `ENGINE` anyway. So this crate has connections of its own, and a `Model` trait that mirrors Laravel's.
+Laravel Rust picks its driver, `tokio-postgres`, `mysql_async` or `rusqlite`, from `DATABASE_URL`'s scheme, and laravel-rust 0.3.0 has no public hook for another: the driver layer is a private module, `Driver` is a closed enum of PostgreSQL, MySQL, MariaDB and SQLite, and `Model` needs `FromRow`, which reads a `Row` that only those drivers make. ClickHouse speaks the MySQL wire protocol on port 9004, and pointing a `mysql://` connection at it does connect and run SQL without values, but every bound value fails, since Laravel sends prepared statements and ClickHouse's MySQL interface doesn't take statement parameters. That rules out `db::query!` captures, the query builder, models and `migrate`, whose first query is bound, and the schema builder writes `AUTO_INCREMENT` and no `ENGINE` anyway. So this crate has connections of its own, and a `Model` trait that mirrors Laravel's.
 
 Laravel's schema builder can't be reused for ClickHouse DDL either. Its `Blueprint` is public, but only the framework can make one (`Blueprint::new` is `pub(crate)`), its columns and indexes are private fields with no getters, and its compiler is a private module that matches on the four `Driver`s. So this crate's builder copies its method names instead, and a migration written with it would move to Laravel's with few changes if the framework ever opens the blueprint.
 

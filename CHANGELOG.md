@@ -1,0 +1,11 @@
+# Changelog
+
+## 0.2.0
+
+- Supports `laravel-rust` 0.3.0, which it now requires. For `laravel-rust` 0.2, stay on 0.1.
+- No changes to the API of either crate: 0.3.0's breaking changes (the database drivers, CSRF's `403`, fallbacks) don't touch them. ClickHouse still can't be a Laravel database driver or take Laravel's `Blueprint`, so the connections and the schema builder stay this crate's own.
+- `laravel-clickhouse-macros` ships the MIT license file.
+
+## 0.1.0
+
+- First release: ClickHouse connections from the environment, queries with bound values into typed rows, a select builder, models, batch and streaming inserts, and migrations written with a schema builder or in SQL, run by `clickhouse:migrate`.
