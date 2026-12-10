@@ -15,25 +15,20 @@
 //! gives each test a migrated database of its own. Every query is a `db_query` span with its SQL,
 //! and never the values bound to it.
 
-mod builder;
 mod command;
 mod config;
 mod connection;
-mod inserter;
 mod manager;
 mod migration;
-mod migrator;
 mod model;
 mod provider;
 mod query;
 pub mod schema;
 mod testing;
 
-pub use builder::Builder;
 pub use clickhouse;
 pub use config::{ClickHouseConfig, Compression, ConnectionConfig};
 pub use connection::Connection;
-pub use inserter::Inserter;
 pub use laravel_clickhouse_macros::migrations;
 pub use manager::{ClickHouse, connection, default_connection, table};
 #[doc(hidden)]
@@ -41,5 +36,5 @@ pub use migration::__file_stem;
 pub use migration::Migration;
 pub use model::Model;
 pub use provider::ClickHouseServiceProvider;
-pub use query::Query;
+pub use query::{Builder, Inserter, Query};
 pub use testing::RefreshClickHouse;

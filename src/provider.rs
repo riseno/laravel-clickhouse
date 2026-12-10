@@ -4,8 +4,7 @@ use laravel::foundation::ServiceProvider;
 
 use crate::config::ClickHouseConfig;
 use crate::manager::ClickHouse;
-use crate::migration::Migration;
-use crate::migrator::Migrations;
+use crate::migration::{Migration, Migrations};
 
 /// Registers [`ClickHouse`], the application's connections, the migrations, and the
 /// `clickhouse:migrate`, `clickhouse:migrate:rollback`, `clickhouse:migrate:status`,

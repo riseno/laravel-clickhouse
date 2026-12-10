@@ -1,3 +1,6 @@
+mod builder;
+mod inserter;
+
 use std::sync::Arc;
 
 use clickhouse::query::RowCursor;
@@ -6,6 +9,9 @@ use clickhouse::{Row, RowOwned, RowRead};
 use serde::Serialize;
 use tracing::field::Empty;
 use tracing::{Instrument, Span};
+
+pub use self::builder::Builder;
+pub use self::inserter::Inserter;
 
 /// One SQL statement, with its values bound, run on a [`Connection`](crate::Connection).
 ///

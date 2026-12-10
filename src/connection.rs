@@ -2,10 +2,8 @@ use std::sync::Arc;
 
 use clickhouse::{Client, Row, RowOwned, RowWrite};
 
-use crate::builder::Builder;
 use crate::config::ConnectionConfig;
-use crate::inserter::Inserter;
-use crate::query::{Query, span, traced};
+use crate::query::{Builder, Inserter, Query, span, traced};
 use crate::schema::{Schema, literal};
 
 /// A named ClickHouse connection, from [`ClickHouseConfig`](crate::ClickHouseConfig).

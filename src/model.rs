@@ -3,9 +3,8 @@ use std::slice;
 use clickhouse::sql::Bind;
 use clickhouse::{RowOwned, RowRead, RowWrite};
 
-use crate::builder::Builder;
 use crate::connection::Connection;
-use crate::inserter::Inserter;
+use crate::query::{Builder, Inserter};
 
 /// A ClickHouse table as a model, in the style of Laravel's: queries return typed rows, and
 /// inserts take them.

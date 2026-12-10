@@ -1,7 +1,10 @@
+mod migrator;
+
 use std::fmt;
 use std::pin::Pin;
 use std::sync::Arc;
 
+pub(crate) use self::migrator::{Migrations, Migrator};
 use crate::connection::Connection;
 
 type Run = Arc<

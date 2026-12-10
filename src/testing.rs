@@ -7,7 +7,7 @@ use laravel::foundation::ApplicationBuilder;
 
 use crate::config::ClickHouseConfig;
 use crate::manager::ClickHouse;
-use crate::migrator::{Migrations, Migrator};
+use crate::migration::{Migrations, Migrator};
 
 /// Gives each test application a migrated ClickHouse database of its own, as Laravel's
 /// `refresh_database` does for SQL databases.

@@ -1,8 +1,8 @@
 use std::collections::BTreeMap;
 
-use crate::builder::Builder;
 use crate::config::ClickHouseConfig;
 use crate::connection::Connection;
+use crate::query::Builder;
 
 /// The application's ClickHouse connections, from [`ClickHouseConfig`].
 ///

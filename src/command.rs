@@ -8,7 +8,7 @@ use laravel::str::Str as _;
 
 use crate::connection::Connection;
 use crate::manager::ClickHouse;
-use crate::migrator::{Migrations, Migrator};
+use crate::migration::{Migrations, Migrator};
 
 /// Run the pending ClickHouse migrations
 #[command("clickhouse:migrate")]
