@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.1
+
+- Reorganized the source into folders and rewrote the README; no API changes.
+
 ## 0.2.0
 
 - Supports `laravel-rust` 0.3.0, which it now requires. For `laravel-rust` 0.2, stay on 0.1.
