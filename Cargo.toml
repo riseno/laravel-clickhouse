@@ -7,6 +7,7 @@ description = "ClickHouse for Laravel Rust: connections from the environment, ty
 license = "MIT"
 readme = "README.md"
 repository = "https://github.com/riseno/laravel-clickhouse"
+homepage = "https://packages.atomesh.io/packages/laravel-clickhouse"
 keywords = ["laravel", "clickhouse", "analytics", "database"]
 categories = ["web-programming", "database"]
 # Git already leaves it out. This keeps it out when packaging outside git too.

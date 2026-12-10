@@ -7,6 +7,7 @@ description = "The `migrations!` macro of laravel-clickhouse, which registers a 
 license = "MIT"
 readme = "../README.md"
 repository = "https://github.com/riseno/laravel-clickhouse"
+homepage = "https://packages.atomesh.io/packages/laravel-clickhouse-macros"
 keywords = ["laravel", "clickhouse", "analytics", "database"]
 categories = ["web-programming", "database"]
 exclude = [".env"]
