@@ -9,14 +9,14 @@ Laravel Rust's database layer can't drive ClickHouse ([why](#why-not-a-laravel-r
 ## Requirements
 
 - Rust 1.99 or newer.
-- `laravel-rust` 0.3.0. For `laravel-rust` 0.2, use `laravel-clickhouse = "0.1"`.
+- `laravel-rust` 0.4.0. For `laravel-rust` 0.3, use `laravel-clickhouse = "0.2"`; for 0.2, use `"0.1"`.
 - A ClickHouse server's HTTP interface, such as [ClickHouse in Docker](#running-clickhouse-locally).
 
 ## Install
 
 ```toml
 [dependencies]
-laravel-clickhouse = "0.2"
+laravel-clickhouse = "0.3"
 clickhouse = "0.15"
 serde = { version = "1", features = ["derive"] }
 ```
@@ -452,7 +452,7 @@ What this crate doesn't do yet, and what to use instead:
 
 ## Why not a Laravel Rust database driver
 
-Laravel Rust 0.3.0 picks its driver, `tokio-postgres`, `mysql_async` or `rusqlite`, from `DATABASE_URL`, with no public hook for another: `Driver` is a closed enum, and `Model` needs rows only those drivers make. ClickHouse's MySQL interface on port 9004 connects, but it takes no statement parameters, so every bound value fails, and with it the query builder, models and `migrate`.
+Laravel Rust 0.4.0 picks its driver, `tokio-postgres`, `mysql_async` or `rusqlite`, from `DATABASE_URL`, with no public hook for another: `Driver` is a closed enum, and `Model` needs rows only those drivers make. ClickHouse's MySQL interface on port 9004 connects, but it takes no statement parameters, so every bound value fails, and with it the query builder, models and `migrate`.
 
 Laravel's schema builder can't write ClickHouse DDL either: only the framework can make a `Blueprint` (`Blueprint::new` is `pub(crate)`), its fields have no getters, and its compiler matches on the four drivers. So this crate has its own connections, a `Model` trait that mirrors Laravel's, and a schema builder with Laravel's method names, so a migration would move to Laravel's with few changes if the framework opens its blueprint.
 

@@ -1,7 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.3.0
 
+- Supports `laravel-rust` 0.4.0, which it now requires. For `laravel-rust` 0.3, stay on 0.2.
+- No changes to the API of either crate: 0.4.0's breaking changes (the validation rule arrays, `Ulid`, `load_where`) don't touch them. `laravel-clickhouse-macros` stays on 0.2.0.
 - Added the packages.atomesh.io page as the crate's homepage on crates.io.
 
 ## 0.2.1
