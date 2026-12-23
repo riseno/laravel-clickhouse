@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.0
+
+- Supports `laravel-rust` 0.5.0, which it now requires. For `laravel-rust` 0.4, stay on 0.3.
+- No changes to the API of either crate: 0.5.0's breaking changes (job dispatch returning an `Option`, `retry_on_lost_connection` removed, new fields on `App`) don't touch them. `laravel-clickhouse-macros` stays on 0.2.0.
+
 ## 0.3.0
 
 - Supports `laravel-rust` 0.4.0, which it now requires. For `laravel-rust` 0.3, stay on 0.2.
